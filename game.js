@@ -1,157 +1,45 @@
-(() => {
-  "use strict";
-  const $ = id => document.getElementById(id);
-  const ASSET = name => "assets/" + name + ".png";
-  const state = {
-    coins: 0, health: 100, maxHealth: 100, level: 1, xp: 0,
-    petStage: 0, petName: "Ember Fox", evolutions: 0,
-    activeEnemy: null, enemyHealth: 0, enemyMax: 0, attackTimer: null,
-    hazardFrame: null, hazardStart: 0, hazardDuration: 4200,
-    battleResolved: false, lastCoinAt: Date.now(), defeated: [],
-    gear: ["red_helmet","red_chestplate","red_leggings","red_boots","red_wand_ruby"]
-  };
-  const enemies = {
-    fire_slime:{name:"Ember Slime",img:"fire_slime",level:2,hp:45,xp:18,damage:14},
-    moss_slime:{name:"Moss Slime",img:"moss_slime",level:3,hp:58,xp:22,damage:16},
-    ice_slime:{name:"Frost Slime",img:"ice_slime",level:4,hp:72,xp:26,damage:18},
-    fire_fox:{name:"Cinder Fox",img:"fire_fox",level:5,hp:88,xp:30,damage:20},
-    reef_crab:{name:"Reef Crab",img:"reef_crab",level:6,hp:105,xp:34,damage:22}
-  };
-  const petStages = [
-    {name:"Ember Fox",img:"fire_fox",desc:"A curious flame companion."},
-    {name:"Blazetail",img:"fire_bat",desc:"Its tail burns with bright blue fire."},
-    {name:"Inferno Guardian",img:"fire_golem",desc:"A mighty guardian forged in flame."},
-    {name:"Solar Phoenix",img:"snow_owl",desc:"A legendary elemental form."}
-  ];
-  function save(){ localStorage.setItem("mathbound-save",JSON.stringify({...state,activeEnemy:null,attackTimer:null,hazardFrame:null})); }
-  function load(){
-    try{const s=JSON.parse(localStorage.getItem("mathbound-save")||"null");if(s){Object.assign(state,s);state.activeEnemy=null;state.attackTimer=null;state.hazardFrame=null;}}catch(e){}
-    const now=Date.now(), elapsed=Math.max(0,Math.floor((now-(state.lastCoinAt||now))/60000));
-    if(elapsed){state.coins+=elapsed*2;state.lastCoinAt=(state.lastCoinAt||now)+elapsed*60000;}
-    updateHud();save();
-  }
-  function updateHud(){
-    $("coin-count").textContent=state.coins;
-    $("health-text").textContent=state.health+" / "+state.maxHealth;
-    $("health-fill").style.width=(state.health/state.maxHealth*100)+"%";
-    $("level-text").textContent=state.level;
-    $("xp-fill").style.width=(state.xp/100*100)+"%";
-  }
-  function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.remove("show"),2500);}
-  function showScreen(which){$("menu-screen").classList.toggle("hidden",which!=="menu");$("game-screen").classList.toggle("hidden",which!=="game");}
-  function makeTiles(){
-    const field=$("tile-field");field.innerHTML="";
-    const materials=["grass","grass","grass","grass","stone","stone","water","ice","lava"];
-    for(let i=0;i<63;i++){const t=document.createElement("div");const material=materials[(i*7+Math.floor(i/9)*3)%materials.length];t.className="ground-tile tile-"+material;field.appendChild(t);}
-  }
-  function showInfo(html){$("info-content").innerHTML=html;$("info-modal").classList.remove("hidden");}
-  function stopHazard(){if(state.hazardFrame)cancelAnimationFrame(state.hazardFrame);state.hazardFrame=null;clearTimeout(state.attackTimer);}
-  function closeBattle(){stopHazard();$("battle-modal").classList.add("hidden");state.activeEnemy=null;save();}
-  function enemyData(){return enemies[state.activeEnemy];}
-  function startBattle(key){
-    if(state.health<=0){toast("Rest at the village before fighting again.");return;}
-    state.activeEnemy=key;const e=enemyData();state.enemyMax=e.hp;state.enemyHealth=e.hp;state.battleResolved=false;
-    $("battle-enemy-img").src=ASSET(e.img);$("battle-enemy-name").textContent=e.name;$("battle-enemy-level").textContent=e.level;
-    $("enemy-health-fill").style.width="100%";$("battle-status-text").textContent=e.name+" is winding up an attack!";
-    $("battle-modal").classList.remove("hidden");$("next-attack-btn").classList.add("hidden");$("run-btn").classList.remove("hidden");
-    startMathRound();
-  }
-  function makeQuestion(){
-    const ops=["+","−","×"];const op=ops[Math.floor(Math.random()*ops.length)];
-    let a=2+Math.floor(Math.random()*12),b=2+Math.floor(Math.random()*10),answer;
-    if(op==="+")answer=a+b;else if(op==="−"){if(b>a)[a,b]=[b,a];answer=a-b;}else{a=2+Math.floor(Math.random()*9);b=2+Math.floor(Math.random()*8);answer=a*b;}
-    const vals=new Set([answer]);while(vals.size<3){vals.add(Math.max(0,answer+Math.floor(Math.random()*13)-6));}
-    return {text:a+" "+op+" "+b+" = ?",answer,choices:[...vals].sort(()=>Math.random()-.5)};
-  }
-  function startMathRound(){
-    stopHazard();state.battleResolved=false;$("minigame").innerHTML='<div class="attack-warning">⚠ INCOMING ATTACK</div><p class="question-label">SOLVE THE MATH TO DODGE!</p><div class="math-question" id="math-question"></div><div class="answer-grid" id="answer-grid"></div><div class="hazard-track"><div class="hazard" id="hazard">☄</div><div class="safe-zone">SAFE</div></div><p class="minigame-note" id="minigame-note">Choose the correct answer, then time your jump.</p>';
-    const q=makeQuestion();$("math-question").textContent=q.text;
-    q.choices.forEach(value=>{const b=document.createElement("button");b.textContent=value;b.onclick=()=>answerMath(value,q.answer,b);$("answer-grid").appendChild(b);});
-    $("battle-status-text").textContent=enemyData().name+" attacks! Solve the problem and jump clear.";
-    $("next-attack-btn").classList.add("hidden");
-    state.hazardStart=performance.now();state.hazardDuration=5000;
-    const hazard=$("hazard"),track=hazard.parentElement;
-    const animate=now=>{if(state.battleResolved)return;const p=Math.min(1,(now-state.hazardStart)/state.hazardDuration);hazard.style.left=(p* Math.max(0,track.clientWidth-30))+"px";if(p>=1){takeHit("You were caught by the falling attack!");}else state.hazardFrame=requestAnimationFrame(animate);};
-    state.hazardFrame=requestAnimationFrame(animate);
-    state.attackTimer=setTimeout(()=>{if(!state.battleResolved)takeHit("Too slow! The attack hit you.");},5000);
-  }
-  function answerMath(value,correct,button){
-    if(state.battleResolved)return;
-    [...$("answer-grid").children].forEach(b=>b.disabled=true);
-    if(value!==correct){button.classList.add("wrong");takeHit("Wrong answer — the attack hit you!");return;}
-    button.classList.add("correct");$("minigame-note").textContent="Correct! Now jump when the falling star reaches the green zone.";
-    $("battle-status-text").textContent="Great maths! Time your jump to avoid the impact.";
-    const jump=document.createElement("button");jump.id="jump-btn";jump.className="primary-button";jump.textContent="JUMP!";jump.style.marginTop="12px";$("minigame").appendChild(jump);
-    jump.onclick=()=>{if(state.battleResolved)return;const p=(performance.now()-state.hazardStart)/state.hazardDuration;if(p>=.45&&p<=.84){resolveDodge();}else{takeHit(p<.45?"You jumped too early and fell!":"You jumped too late and got hit!");}};
-  }
-  function resolveDodge(){
-    if(state.battleResolved)return;state.battleResolved=true;stopHazard();
-    $("minigame-note").textContent="Perfect dodge! You counterattacked.";
-    $("battle-status-text").textContent="You dodged and struck "+enemyData().name+"!";
-    const damage=24+Math.floor(Math.random()*12);state.enemyHealth=Math.max(0,state.enemyHealth-damage);
-    $("enemy-health-fill").style.width=(state.enemyHealth/state.enemyMax*100)+"%";
-    $("next-attack-btn").classList.remove("hidden");$("next-attack-btn").textContent=state.enemyHealth<=0?"Claim victory":"Next attack";
-    if(state.enemyHealth<=0){winBattle();}save();
-  }
-  function takeHit(message){
-    if(state.battleResolved)return;state.battleResolved=true;stopHazard();
-    const dmg=enemyData().damage;state.health=Math.max(0,state.health-dmg);updateHud();
-    $("battle-status-text").textContent=message+" You lost "+dmg+" health.";
-    $("minigame-note").textContent="Ouch! Try another round when you're ready.";
-    $("next-attack-btn").classList.remove("hidden");$("next-attack-btn").textContent=state.health<=0?"Return to world":"Try again";
-    if(state.health<=0){$("battle-status-text").textContent+=" You need to rest before another battle.";}
-    save();
-  }
-  function winBattle(){
-    const e=enemyData();if(!state.defeated.includes(state.activeEnemy))state.defeated.push(state.activeEnemy);
-    state.xp+=e.xp;let gained=0;
-    while(state.xp>=100 && state.level%20!==0){state.xp-=100;state.level++;gained++;}
-    if(state.level%20===0)state.xp=0;
-    updateHud();$("battle-status-text").textContent="Victory! "+e.name+" was defeated. +"+e.xp+" XP.";
-    $("minigame-note").textContent="Your adventurer grows stronger. Keep exploring!";
-    $("next-attack-btn").classList.remove("hidden");$("next-attack-btn").textContent="Continue";
-    $("run-btn").classList.add("hidden");
-    if(state.level%20===0 && state.level>0){toast("Level "+state.level+" reached! Evolve your pet to continue.");}
-    else toast("Victory! +"+e.xp+" XP");
-    save();
-  }
-  function evolvePet(){
-    if(state.level===1||state.level%20!==0){toast("Evolution unlocks at levels 20, 40, 60…");return;}
-    if(state.petStage>=petStages.length-1){toast("Your pet has reached its final form!");return;}
-    const cost=20;if(state.coins<cost){toast("You need "+cost+" coins to evolve.");return;}
-    state.coins-=cost;state.petStage++;state.evolutions++;state.level++;state.xp=0;updateHud();save();
-    toast("Your pet evolved into "+petStages[state.petStage].name+"!");
-    renderPets();
-  }
-  function renderPets(){
-    const pet=petStages[state.petStage];
-    showInfo('<p class="eyebrow">YOUR COMPANION</p><h2>Pet evolution</h2><div class="pet-list"><div class="pet-card"><img src="'+ASSET(pet.img)+'"><b>'+pet.name+'</b><small>Current form • Level '+state.level+'</small></div><div class="pet-card"><img src="'+ASSET(petStages[Math.min(state.petStage+1,petStages.length-1)].img)+'"><b>'+ (petStages[state.petStage+1]?.name||"Max evolution")+'</b><small>Next form</small></div></div><p>'+pet.desc+'</p><p>Evolution is required at every level 20 milestone. Evolving costs <b>20 coins</b> and unlocks the next 20 levels.</p><button id="evolve-btn" class="primary-button" '+(state.level%20===0&&state.petStage<petStages.length-1&&state.coins>=20?'':'disabled')+'>Evolve pet · 20 coins</button><p><b>Coins:</b> '+state.coins+' · Earn 2 coins every minute.</p>');
-    const btn=$("evolve-btn");if(btn)btn.onclick=()=>{evolvePet();renderPets();};
-  }
-  function renderGear(){showInfo('<p class="eyebrow">EQUIPMENT</p><h2>Adventurer gear</h2><div class="pet-list">'+state.gear.map((g)=>'<div class="pet-card"><img src="'+ASSET(g)+'"><b>'+g.replaceAll("_"," ")+'</b><small>Equipped</small></div>').join("")+'</div><p>Your starter kit is equipped. More gear can be added as the world expands.</p>');}
-  function showGuide(){showInfo('<p class="eyebrow">FIELD GUIDE</p><h2>How to play</h2><ul><li>Click a creature in the grove to start a battle.</li><li>When it attacks, solve the maths question correctly.</li><li>Then press <b>JUMP!</b> when the falling star is in the middle of the track. Jumping too early or late, falling, or choosing a wrong answer costs health.</li><li>Win battles to gain XP and level up.</li><li>Earn <b>2 coins every minute</b>, including time away while this browser save exists.</li><li>At levels 20, 40, 60 and so on, progress pauses until you spend 20 coins to evolve your pet.</li></ul><p>Your progress is saved in this browser.</p>');}
-  $("play-btn").onclick=()=>{showScreen("game");makeTiles();};
-  $("how-btn").onclick=showGuide;
-  $("home-btn").onclick=()=>{showScreen("menu");if(state.health<state.maxHealth){state.health=state.maxHealth;updateHud();save();toast("Rested at the village. Health restored!");}};
-  $("pets-btn").onclick=renderPets;
-  $("close-info").onclick=()=>$("info-modal").classList.add("hidden");
-  $("close-battle").onclick=closeBattle;
-  $("run-btn").onclick=closeBattle;
-  $("next-attack-btn").onclick=()=>{
-    if(state.health<=0){closeBattle();return;}
-    if(state.enemyHealth<=0){closeBattle();return;}
-    if(state.battleResolved){startMathRound();}
-  };
-  $("close-info").addEventListener("click",()=>{});
-  document.querySelectorAll(".enemy").forEach(btn=>btn.addEventListener("click",()=>startBattle(btn.dataset.enemy)));
-  document.querySelectorAll(".nav-item").forEach(btn=>btn.addEventListener("click",()=>{
-    document.querySelectorAll(".nav-item").forEach(b=>b.classList.remove("active"));btn.classList.add("active");
-    if(btn.dataset.panel==="pets")renderPets();
-    if(btn.dataset.panel==="gear")renderGear();
-    if(btn.dataset.panel==="guide")showGuide();
-  }));
-  $("info-modal").addEventListener("click",e=>{if(e.target===$("info-modal"))$("info-modal").classList.add("hidden");});
-  $("battle-modal").addEventListener("click",e=>{if(e.target===$("battle-modal"))closeBattle();});
-  setInterval(()=>{const now=Date.now();if(now-state.lastCoinAt>=60000){const mins=Math.floor((now-state.lastCoinAt)/60000);state.coins+=mins*2;state.lastCoinAt+=mins*60000;updateHud();save();toast("+"+(mins*2)+" coins · time reward!");}},1000);
-  load();makeTiles();
+(()=>{"use strict";
+const $=id=>document.getElementById(id),canvas=$("world-canvas"),ctx=canvas.getContext("2d"),mg=$("minigame-canvas"),g=mg.getContext("2d"),W=960,H=540;
+const S={coins:0,health:100,maxHealth:100,level:1,xp:0,petStage:0,lastCoinAt:Date.now(),gear:["red_helmet","red_chestplate","red_leggings","red_boots","red_wand_ruby"],x:1200,y:900,steps:0,cool:0,active:null,enemyHp:100,game:null,keys:{},last:0};
+const A={};["player_base","fire_slime","moss_slime","ice_slime","fire_fox","reef_crab","water_slime","stone_golem","fire_bat","fire_golem","snow_owl"].forEach(n=>{A[n]=new Image();A[n].src="assets/"+n+".png"});
+const E=[["Ember Slime","fire_slime","fire",20,20],["Cinder Fox","fire_fox","fire",22,25],["Gale Wisp","ice_wolf","air",19,22],["Storm Sprite","fire_bat","air",22,25],["Tide Slime","water_slime","water",20,23],["Reef Crab","reef_crab","water",22,26],["Moss Golem","stone_golem","earth",21,24],["Moss Slime","moss_slime","earth",19,21]];
+const P=[["Ember Fox","fire_fox"],["Blazetail","fire_bat"],["Inferno Guardian","fire_golem"],["Solar Phoenix","snow_owl"]];
+const rand=(a,b)=>a+Math.random()*(b-a),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function save(){let o={...S,keys:{},game:null};localStorage.setItem("mathbound-save",JSON.stringify(o))}
+function hud(){$("coin-count").textContent=S.coins;$("health-text").textContent=S.health+" / "+S.maxHealth;$("health-fill").style.width=S.health/S.maxHealth*100+"%";$("level-text").textContent=S.level;$("xp-fill").style.width=S.xp+"%"}
+function toast(m){let t=$("toast");t.textContent=m;t.classList.add("show");clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove("show"),2300)}
+function info(h){$("info-content").innerHTML=h;$("info-modal").classList.remove("hidden")}
+function pets(){let p=P[S.petStage];info('<p class="eyebrow">YOUR COMPANION</p><h2>Pet evolution</h2><div class="pet-list"><div class="pet-card"><img src="assets/'+p[1]+'.png"><b>'+p[0]+'</b><small>Current form · Level '+S.level+'</small></div></div><p>Evolution costs 20 coins at levels 20, 40, 60…</p><button id="evolve-btn" class="primary-button" '+(S.level>1&&S.level%20===0&&S.petStage<P.length-1&&S.coins>=20?'':'disabled')+'>Evolve · 20 coins</button><p>Coins: '+S.coins+' · +2 every minute.</p>');let b=$("evolve-btn");if(b)b.onclick=()=>{if(S.coins<20||S.level%20||S.petStage>=P.length-1)return toast("Evolution isn't ready yet.");S.coins-=20;S.petStage++;S.level++;hud();save();pets();toast("Evolved into "+P[S.petStage][0])}}
+function guide(){info('<p class="eyebrow">FIELD GUIDE</p><h2>Explore the wilds</h2><ul><li>Walk with WASD or arrow keys. Use the direction pad on phones.</li><li>Tall grass has a chance to trigger a wild encounter.</li><li>Fire is rising-lava parkour; Air is projectile dodging; Water is current navigation; Earth is rockfall shelter.</li><li>Success damages the creature. Getting hit costs health, with element-specific ways to avoid or reduce damage.</li><li>Earn 2 coins each minute. Evolve at every 20-level gate for 20 coins.</li></ul>')}
+function grass(x,y){return Math.sin(x*.009+Math.cos(y*.013))*Math.cos(y*.011+x*.006)>.35}
+function rock(x,y){return Math.sin(x*.015)*Math.cos(y*.017)>.79}
+function draw(){let cx=S.x-W/2,cy=S.y-H/2;ctx.clearRect(0,0,W,H);for(let y=Math.floor(cy/48)*48;y<cy+H+48;y+=48)for(let x=Math.floor(cx/48)*48;x<cx+W+48;x+=48){let sx=x-cx,sy=y-cy,v=Math.sin(x*.017+y*.013)*Math.cos(y*.021-x*.009);ctx.fillStyle=v>.5?"#648c50":v<-.65?"#719b70":"#77a65d";ctx.fillRect(sx,sy,49,49);ctx.fillStyle="#ffffff0a";ctx.fillRect(sx,sy,48,2);if(grass(x,y)){ctx.fillStyle="#3e7945";ctx.fillRect(sx+3,sy+4,42,40);for(let i=0;i<14;i++){let gx=sx+rand(2,44),gy=sy+rand(3,42);ctx.strokeStyle=i%2?"#9ac66a":"#b1d47a";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(gx,gy+5);ctx.lineTo(gx+rand(-4,4),gy-5);ctx.stroke()}}if(rock(x,y)){ctx.fillStyle="#426345";ctx.beginPath();ctx.arc(sx+24,sy+24,15,0,7);ctx.fill();ctx.fillStyle="#6c9a55";ctx.beginPath();ctx.arc(sx+22,sy+18,14,0,7);ctx.fill()}}
+for(let y=100;y<1800;y+=240)for(let x=140;x<2400;x+=280){let sx=x-cx,sy=y-cy;if(sx>-70&&sx<W+70&&sy>-70&&sy<H+70){ctx.fillStyle="#614b35";ctx.fillRect(sx-5,sy+12,11,22);ctx.fillStyle="#285c3c";ctx.beginPath();ctx.arc(sx,sy,27,0,7);ctx.fill();ctx.fillStyle="#47834c";ctx.beginPath();ctx.arc(sx-8,sy-9,19,0,7);ctx.fill()}}
+let im=A.player_base;if(im&&im.complete&&im.naturalWidth)ctx.drawImage(im,W/2-22,H/2-30,44,50);else{ctx.fillStyle="#e7c17c";ctx.fillRect(W/2-10,H/2-14,20,28)}ctx.fillStyle="#20372c";ctx.beginPath();ctx.ellipse(W/2,H/2+19,15,5,0,0,7);ctx.fill();ctx.fillStyle="#fff";ctx.font="bold 12px Nunito";ctx.textAlign="left";ctx.fillText("WASD / ARROWS · WALK INTO TALL GRASS",16,24)}
+function beginEncounter(){if(S.active||S.cool>0||S.health<=0)return;S.cool=220;let e=E[Math.floor(Math.random()*E.length)];battle(e)}
+function worldLoop(t){let dt=Math.min(.04,(t-S.last)/1000||.016);S.last=t;if(!$("game-screen").classList.contains("hidden")&&!S.active){let dx=(S.keys.ArrowRight||S.keys.d?1:0)-(S.keys.ArrowLeft||S.keys.a?1:0),dy=(S.keys.ArrowDown||S.keys.s?1:0)-(S.keys.ArrowUp||S.keys.w?1:0);if(dx||dy){let l=Math.hypot(dx,dy);dx/=l;dy/=l;let nx=clamp(S.x+dx*190*dt,30,2370),ny=clamp(S.y+dy*190*dt,30,1770);if(!rock(Math.round(nx/48)*48,Math.round(ny/48)*48)){S.x=nx;S.y=ny;S.steps+=190*dt;if(S.steps>18){S.steps=0;let gx=Math.round(S.x/48)*48,gy=Math.round(S.y/48)*48;if(grass(gx,gy)&&Math.random()<.14)beginEncounter()}}}if(S.cool>0)S.cool-=dt*60;draw()}requestAnimationFrame(worldLoop)}
+function battle(e){S.active={name:e[0],img:e[1],type:e[2],damage:e[3],xp:e[4]};S.enemyHp=100;$("battle-element").textContent=e[2].toUpperCase()+" ELEMENT CHALLENGE";$("battle-enemy-name").textContent=e[0];$("battle-enemy-img").src="assets/"+e[1]+".png";$("enemy-health-fill").style.width="100%";$("battle-status-text").textContent="A wild "+e[0]+" appeared!";$("run-btn").classList.remove("hidden");$("next-attack-btn").classList.add("hidden");$("battle-modal").classList.remove("hidden");const tips={fire:"FIRE PARKOUR · ← / → to move, SPACE to jump. Climb the platforms as lava rises. Your height reduces damage if you fail; reaching the summit avoids damage.",air:"AIR RAID · Move in all directions to dodge the storm projectiles. SPACE fires counter-shots. Avoid every hit until the timer ends.",water:"WATER CURRENT · Steer with WASD. Avoid whirlpools and ride the bright current lanes. Reach the exit on the right to escape unharmed.",earth:"EARTHQUAKE · Move between safe spots. Avoid falling boulders. SPACE raises a temporary stone shield when a boulder is about to land."};$("minigame-help").textContent=tips[e[2]];initMini(e[2]);requestAnimationFrame(miniLoop)}
+function initMini(type){S.game={type,time:0,duration:type==="fire"?18:16,p:{x:400,y:300,vy:0},haz:[],platforms:[],height:0,lava:355,spawn:0,score:0,shield:0,inv:0,hit:false,done:false};for(let i=0;i<9;i++)S.game.platforms.push({x:i*112+20,y:330-i*32,w:78})}
+function damage(){let q=S.game;if(q.hit||q.done)return;q.hit=true;let d=S.active.damage;if(q.type==="fire")d=Math.max(0,Math.round(d*(1-clamp(q.height/330,0,.95))));if(q.type==="water"&&q.score>=5)d=Math.round(d*.45);if(q.type==="earth"&&q.shield>0)d=0;S.health=Math.max(0,S.health-d);hud();$("battle-status-text").textContent=d?"You took "+d+" damage.":"Your shield absorbed the impact!";$("minigame-help").textContent="Challenge failed. Press Try again, or retreat."; $("next-attack-btn").classList.remove("hidden");$("next-attack-btn").textContent="Try again";save()}
+function win(){let q=S.game;if(q.done)return;q.done=true;S.enemyHp=Math.max(0,S.enemyHp-55);$("enemy-health-fill").style.width=S.enemyHp+"%";$("battle-status-text").textContent="Challenge cleared! You avoided the attack and struck back.";$("minigame-help").textContent="Excellent! The creature is weakened."; $("next-attack-btn").classList.remove("hidden");$("next-attack-btn").textContent=S.enemyHp<=0?"Claim victory":"Next challenge";$("run-btn").classList.add("hidden");if(S.enemyHp<=0){S.xp+=S.active.xp;while(S.xp>=100&&S.level%20!==0){S.xp-=100;S.level++}if(S.level%20===0)S.xp=0;hud();$("battle-status-text").textContent="Victory! "+S.active.name+" defeated. +"+S.active.xp+" XP.";toast("Victory · +"+S.active.xp+" XP")}save()}
+function update(q,dt){let p=q.p,k=S.keys,dx=(k.ArrowRight||k.d?1:0)-(k.ArrowLeft||k.a?1:0),dy=(k.ArrowDown||k.s?1:0)-(k.ArrowUp||k.w?1:0);
+if(q.type==="fire"){p.x=clamp(p.x+dx*230*dt,24,776);if((k[" "]||k.Spacebar)&&p.y>=q.lava-42){p.vy=-430;k[" "]=false}p.vy+=900*dt;p.y+=p.vy*dt;let o=q.platforms.find(o=>p.x>o.x-8&&p.x<o.x+o.w+8&&p.y+12>=o.y&&p.y+12<=o.y+o.h+10&&p.vy>0);if(o){p.y=o.y-13;p.vy=0;q.height=Math.max(q.height,355-o.y)}q.lava=355-q.time*9;if(p.y>q.lava-5){damage();return}if(p.y<25){win();return}}
+if(q.type==="air"){p.x=clamp(p.x+dx*280*dt,18,782);p.y=clamp(p.y+dy*240*dt,25,355);if(q.time-q.spawn>.48){q.spawn=q.time;q.haz.push({x:rand(20,780),y:-15,v:rand(160,260),r:rand(9,15)})}q.haz.forEach(h=>h.y+=h.v*dt);q.haz=q.haz.filter(h=>h.y<400);if(q.haz.some(h=>Math.hypot(h.x-p.x,h.y-p.y)<h.r+14)&&q.inv<=0){q.inv=.7;damage()}q.inv=Math.max(0,q.inv-dt);if(k[" "]||k.Spacebar){q.score++;k[" "]=false}}
+if(q.type==="water"){p.x=clamp(p.x+dx*205*dt,20,780);p.y=clamp(p.y+dy*190*dt,25,355);let flow=Math.sin(p.y*.025+q.time*2)*Math.cos(p.x*.012);p.x=clamp(p.x+flow*75*dt,20,780);if(q.time-q.spawn>.7){q.spawn=q.time;q.haz.push({x:rand(35,765),y:rand(30,350),r:rand(20,31),phase:0})}q.haz.forEach(h=>h.phase+=dt);if(q.haz.some(h=>Math.hypot(h.x-p.x,h.y-p.y)<h.r*.65+12)&&q.inv<=0){q.inv=1;damage()}q.inv=Math.max(0,q.inv-dt);if(flow>.35)q.score+=dt*3;if(p.x>748)win()}
+if(q.type==="earth"){p.x=clamp(p.x+dx*230*dt,20,780);p.y=clamp(p.y+dy*210*dt,25,355);if(q.time-q.spawn>.75){q.spawn=q.time;q.haz.push({x:rand(30,770),y:-20,v:rand(170,250),warning:.55,r:rand(15,22)})}q.haz.forEach(h=>{h.y+=h.v*dt;h.warning-=dt});if(q.haz.some(h=>h.y>p.y-16&&h.y<p.y+16&&Math.abs(h.x-p.x)<h.r+16&&h.warning<0)&&q.shield<=0&&q.inv<=0){q.inv=.8;damage()}q.haz=q.haz.filter(h=>h.y<410);if((k[" "]||k.Spacebar)&&q.shield<=0){q.shield=1.05;k[" "]=false}q.shield=Math.max(0,q.shield-dt);q.inv=Math.max(0,q.inv-dt)}}
+function drawMini(q){g.clearRect(0,0,800,380);let p=q.p,cols={fire:["#492b29","#f26a35"],air:["#203c59","#72c8e8"],water:["#153e55","#55c8dc"],earth:["#393b2b","#b7a16b"]},c=cols[q.type];g.fillStyle=c[0];g.fillRect(0,0,800,380);for(let i=0;i<16;i++){g.fillStyle="#ffffff0b";g.fillRect(i*53,0,1,380)}
+if(q.type==="fire"){g.fillStyle="#574b43";g.fillRect(0,340,800,40);g.fillStyle="#ef572e";g.fillRect(0,q.lava,800,380-q.lava);g.fillStyle="#ffb44c";g.fillRect(0,q.lava,800,5);q.platforms.forEach(o=>{g.fillStyle="#9a7960";g.fillRect(o.x,o.y,o.w,13);g.fillStyle="#c9a17b";g.fillRect(o.x,o.y,o.w,3)});g.fillStyle="#fff";g.font="bold 14px Nunito";g.fillText("CLIMB! HEIGHT BONUS "+Math.round(q.height/330*100)+"%",18,23)}
+if(q.type==="air"){q.haz.forEach(h=>{g.fillStyle="#9be8ff";g.beginPath();g.arc(h.x,h.y,h.r,0,7);g.fill()});g.fillStyle="#fff";g.font="bold 14px Nunito";g.fillText("DODGE THE STORM · SPACE FIRES BACK",18,23)}
+if(q.type==="water"){for(let y=0;y<380;y+=35){g.strokeStyle="#8ce4e2";g.lineWidth=2;g.beginPath();for(let x=0;x<=800;x+=10)g.lineTo(x,y+Math.sin(x*.025+q.time*2+y)*5);g.stroke()}q.haz.forEach(h=>{g.fillStyle="#102d43";g.beginPath();g.arc(h.x,h.y,h.r,0,7);g.fill();g.strokeStyle="#74d9e1";g.lineWidth=3;g.stroke()});g.fillStyle="#fff";g.font="bold 14px Nunito";g.fillText("RIDE THE CURRENT · REACH THE EXIT",18,23);g.fillStyle="#f4db9a";g.fillRect(770,35,8,310)}
+if(q.type==="earth"){q.haz.forEach(h=>{g.fillStyle=h.warning>0?"#e8c66d":"#a9a08a";g.beginPath();g.arc(h.x,h.y,h.r,0,7);g.fill();if(h.warning>0){g.strokeStyle="#fff2a6";g.beginPath();g.arc(h.x,h.y,h.r+7,0,7);g.stroke()}});g.fillStyle="#fff";g.font="bold 14px Nunito";g.fillText("WARNING RINGS · SPACE TO SHIELD",18,23)}
+if(q.shield>0){g.strokeStyle="#b9e8d5";g.lineWidth=5;g.beginPath();g.arc(p.x,p.y,25,0,7);g.stroke()}g.fillStyle="#f5d28b";g.beginPath();g.arc(p.x,p.y,13,0,7);g.fill();g.fillStyle="#293d3b";g.fillRect(p.x-8,p.y+7,16,11);g.fillStyle="#fff";g.fillRect(p.x-5,p.y-3,3,3);g.fillRect(p.x+3,p.y-3,3,3);g.fillStyle="#ffffffbb";g.fillRect(18,350,764,8);g.fillStyle=c[1];g.fillRect(18,350,764*clamp(q.time/q.duration,0,1),8);g.fillStyle="#fff";g.font="12px Nunito";g.fillText(Math.ceil(Math.max(0,q.duration-q.time))+"s",750,340)}
+function miniLoop(t){let q=S.game;if(!S.active||!q)return;let dt=Math.min(.04,(t-(q.last||t))/1000);q.last=t;if(!q.hit&&!q.done){q.time+=dt;update(q,dt);if(q.time>=q.duration&&!q.hit&&!q.done)win()}drawMini(q);if(S.active)requestAnimationFrame(miniLoop)}
+function closeBattle(){S.active=null;S.game=null;S.cool=300;$("battle-modal").classList.add("hidden");save()}
+$("next-attack-btn").onclick=()=>{if(!S.active)return;if(S.enemyHp<=0||S.health<=0){closeBattle();return}initMini(S.active.type);$("next-attack-btn").classList.add("hidden");$("run-btn").classList.remove("hidden");$("battle-status-text").textContent="Another elemental challenge!";requestAnimationFrame(miniLoop)};
+$("run-btn").onclick=closeBattle;$("close-battle").onclick=closeBattle;$("play-btn").onclick=()=>{$("menu-screen").classList.add("hidden");$("game-screen").classList.remove("hidden")};$("how-btn").onclick=guide;$("home-btn").onclick=()=>{$("game-screen").classList.add("hidden");$("menu-screen").classList.remove("hidden");if(S.health<S.maxHealth){S.health=S.maxHealth;hud();save();toast("Rested at the village.")}};$("pets-btn").onclick=pets;$("close-info").onclick=()=>$("info-modal").classList.add("hidden");
+document.querySelectorAll(".nav-item").forEach(b=>b.onclick=()=>{document.querySelectorAll(".nav-item").forEach(x=>x.classList.remove("active"));b.classList.add("active");if(b.dataset.panel==="pets")pets();if(b.dataset.panel==="guide")guide();if(b.dataset.panel==="gear")info("<h2>Adventurer gear</h2><p>Your starter equipment is equipped.</p>")});
+window.addEventListener("keydown",e=>{if(["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"," "].includes(e.key))e.preventDefault();S.keys[e.key]=true});window.addEventListener("keyup",e=>S.keys[e.key]=false);
+document.querySelectorAll(".touch-controls button").forEach(b=>{let key={up:"ArrowUp",down:"ArrowDown",left:"ArrowLeft",right:"ArrowRight"}[b.dataset.dir];b.addEventListener("pointerdown",e=>{e.preventDefault();S.keys[key]=true});["pointerup","pointerleave","pointercancel"].forEach(ev=>b.addEventListener(ev,()=>S.keys[key]=false))});
+$("info-modal").addEventListener("click",e=>{if(e.target===$("info-modal"))$("info-modal").classList.add("hidden")});
+try{let v=JSON.parse(localStorage.getItem("mathbound-save")||"null");if(v)Object.assign(S,v)}catch{}let elapsed=Math.floor((Date.now()-S.lastCoinAt)/60000);if(elapsed>0){S.coins+=elapsed*2;S.lastCoinAt+=elapsed*60000}hud();save();setInterval(()=>{let n=Date.now(),m=Math.floor((n-S.lastCoinAt)/60000);if(m>0){S.coins+=m*2;S.lastCoinAt+=m*60000;hud();save();toast("+"+m*2+" coins · time reward!")}},1000);requestAnimationFrame(worldLoop);
 })();
