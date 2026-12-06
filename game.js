@@ -41,7 +41,8 @@
   function showScreen(which){$("menu-screen").classList.toggle("hidden",which!=="menu");$("game-screen").classList.toggle("hidden",which!=="game");}
   function makeTiles(){
     const field=$("tile-field");field.innerHTML="";
-    for(let i=0;i<63;i++){const t=document.createElement("div");t.className="ground-tile";field.appendChild(t);}
+    const materials=["grass","grass","grass","grass","stone","stone","water","ice","lava"];
+    for(let i=0;i<63;i++){const t=document.createElement("div");const material=materials[(i*7+Math.floor(i/9)*3)%materials.length];t.className="ground-tile tile-"+material;field.appendChild(t);}
   }
   function showInfo(html){$("info-content").innerHTML=html;$("info-modal").classList.remove("hidden");}
   function stopHazard(){if(state.hazardFrame)cancelAnimationFrame(state.hazardFrame);state.hazardFrame=null;clearTimeout(state.attackTimer);}
