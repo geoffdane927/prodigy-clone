@@ -132,7 +132,7 @@
   function showGuide(){showInfo('<p class="eyebrow">FIELD GUIDE</p><h2>How to play</h2><ul><li>Click a creature in the grove to start a battle.</li><li>When it attacks, solve the maths question correctly.</li><li>Then press <b>JUMP!</b> when the falling star is in the middle of the track. Jumping too early or late, falling, or choosing a wrong answer costs health.</li><li>Win battles to gain XP and level up.</li><li>Earn <b>2 coins every minute</b>, including time away while this browser save exists.</li><li>At levels 20, 40, 60 and so on, progress pauses until you spend 20 coins to evolve your pet.</li></ul><p>Your progress is saved in this browser.</p>');}
   $("play-btn").onclick=()=>{showScreen("game");makeTiles();};
   $("how-btn").onclick=showGuide;
-  $("home-btn").onclick=()=>showScreen("menu");
+  $("home-btn").onclick=()=>{showScreen("menu");if(state.health<state.maxHealth){state.health=state.maxHealth;updateHud();save();toast("Rested at the village. Health restored!");}};
   $("pets-btn").onclick=renderPets;
   $("close-info").onclick=()=>$("info-modal").classList.add("hidden");
   $("close-battle").onclick=closeBattle;
