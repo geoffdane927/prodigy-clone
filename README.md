@@ -1,20 +1,26 @@
-# Mathbound — Prodigy-inspired RPG prototype
+# Mathbound — Elemental Wilds RPG
 
-A browser-based, single-player educational RPG prototype built with plain HTML, CSS and JavaScript.
+A browser-based top-down exploration RPG prototype built with HTML, CSS and JavaScript.
 
 ## Run it
-Open index.html in a browser, or enable GitHub Pages for this repository (Settings → Pages → Deploy from branch → main → /(root)).
+Open `index.html` in a modern browser, or enable GitHub Pages (Settings → Pages → Deploy from branch → main → /(root)).
 
-## Included
-- Main menu and explorable Whispering Grove.
-- Custom isometric 3D tablet tiles in five materials: grass, stone, water, ice and lava, stored in assets/tiles/.
-- Generated pixel-art creatures, player, armor, wands and HUD art stored in assets/.
-- Click-to-encounter enemy battles with arithmetic questions and a timed jump/dodge hazard.
-- Wrong answers, missed timing, early jumps and late jumps cause health damage.
-- Two coins earned for each elapsed minute, including time away (browser local save).
-- XP and level progression; level 20, 40, 60… are evolution gates. Spend 20 coins to evolve and unlock the next level range.
-- Pet, gear and field-guide panels.
-- Progress stored in browser localStorage.
+## Controls
+- Walk with **WASD** or the **arrow keys**. Mobile players can use the on-screen direction pad.
+- Explore the forest. Walking through tall grass has a chance to trigger a wild encounter.
 
-## Notes
-This is an early playable foundation, not a finished online multiplayer game. Save data is local to the browser/device. The starter pet progression and map are prototype content; more regions, quests, animations, inventory and balancing can be added next.
+## Elemental survival challenges
+- **Fire — Rising Lava Parkour:** move between platforms and jump with Space. Lava rises over time. Your achieved height reduces damage if you fall; reaching the summit avoids damage entirely.
+- **Air — Storm Raid:** dodge incoming projectiles with movement. Space fires counter-shots.
+- **Water — Current Run:** steer through currents, avoid whirlpools and ride favorable flows to reach the exit.
+- **Earth — Quake Shelter:** avoid falling boulders and ground hazards. Space activates a temporary protective stone shield.
+
+Success damages the creature. Getting hit costs health; each element has distinct ways to avoid or reduce damage.
+
+## Progression
+- Earn 2 coins per elapsed minute, including offline time on this browser save.
+- Victories award XP and levels.
+- At levels 20, 40, 60… progress pauses until you evolve your pet for 20 coins.
+- Progress is stored in browser localStorage.
+
+This is a playable prototype foundation, not a finished multiplayer game.
